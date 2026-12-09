@@ -1,0 +1,79 @@
+name: build-libernt-instrumented
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+    - name: Free disk space
+      run: |
+        df -h /
+        sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/lib/jvm /usr/local/share/powershell /usr/local/share/chromium /usr/local/graalvm /usr/local/share/boost /opt/az /usr/local/lib/node_modules /usr/share/miniconda
+        sudo docker system prune --all --force || true
+        sudo apt-get clean
+        df -h /
+
+    - name: Source checkout
+      uses: actions/checkout@v4
+      with:
+        ref: 8f4459a
+
+    - name: Install host build tools
+      run: |
+        sudo grep -rlE 'packages\.microsoft\.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
+        for attempt in 1 2 3 4; do
+          if sudo apt-get update && sudo apt-get install -y cmake ninja-build flex bison ccache wget xz-utils tar python3-mako python3-yaml python3-packaging glslang-tools msitools; then
+            break
+          fi
+          if [ "$attempt" -eq 4 ]; then exit 1; fi
+          sleep $((30 * attempt))
+        done
+
+    - name: Install RosBE
+      run: |
+        for attempt in 1 2 3 4; do
+          curl -fsSL https://raw.githubusercontent.com/LiberNT/libernt-build-toolchain/main/rosbe-unix-bootstrap.sh -o /tmp/rosbe.sh
+          if sh /tmp/rosbe.sh; then
+            break
+          fi
+          if [ "$attempt" -eq 4 ]; then exit 1; fi
+          sleep $((60 * attempt))
+        done
+
+    - name: Apply NDIS6 instrumentation patch
+      run: |
+        B64='ZGlmZiAtLWdpdCBhL2RyaXZlcnMvbmV0d29yay9uZGlzL25kaXMvNjBmaWx0ZXIuYyBiL2RyaXZlcnMvbmV0d29yay9uZGlzL25kaXMvNjBmaWx0ZXIuYwotLS0gYS9kcml2ZXJzL25ldHdvcmsvbmRpcy9uZGlzLzYwZmlsdGVyLmMKKysrIGIvZHJpdmVycy9uZXR3b3JrL25kaXMvbmRpcy82MGZpbHRlci5jCkBAIC01MjgsNiArNTI4LDkgQEAKICAgICBpZiAoQWRhcHRlciA9PSBOVUxMIHx8IE5ldEJ1ZmZlckxpc3RzID09IE5VTEwpCiAgICAgICAgIHJldHVybjsKIAorICAgIERiZ1ByaW50KCJORElTNi1SWDogZGlzcGF0Y2ggYWRhcHRlcj0lcCBuYmw9JXAgY291bnQ9JWx1IGZsYWdzPTB4JTA4bHhcbiIsCisgICAgICAgICAgICAgQWRhcHRlciwgTmV0QnVmZmVyTGlzdHMsIChVTE9ORylOdW1iZXJPZk5ldEJ1ZmZlckxpc3RzLCAoVUxPTkcpUmVjZWl2ZUZsYWdzKTsKKwogICAgIEV4dCA9IE5ESVM2X0VYVChBZGFwdGVyKTsKICAgICBCb3R0b20gPSBOZGlzNkZpbHRlckNoYWluRmlyc3QoRXh0LCBGQUxTRSwgTmRpczZGaWx0ZXJSZWNlaXZlKTsKICAgICBpZiAoQm90dG9tID09IE5VTEwpCmRpZmYgLS1naXQgYS9kcml2ZXJzL25ldHdvcmsvbmRpcy9uZGlzLzYwbmJsLmMgYi9kcml2ZXJzL25ldHdvcmsvbmRpcy9uZGlzLzYwbmJsLmMKLS0tIGEvZHJpdmVycy9uZXR3b3JrL25kaXMvbmRpcy82MG5ibC5jCisrKyBiL2RyaXZlcnMvbmV0d29yay9uZGlzL25kaXMvNjBuYmwuYwpAQCAtMzMwLDYgKzMzMCwxMSBAQAogICAgICAgICByZXR1cm4gTlVMTDsKICAgICB9CiAKKyAgICBEYmdQcmludCgiTkRJUzY6IE5CTCBwb29sIGN0eHNpemU9JWx1IGRhdGFzaXplPSVsdSBhbGxvY25iPSVsdSBmbGFncz0weCVseCByZXY9JXUgc2l6ZT0ldVxuIiwKKyAgICAgICAgICAgICAoVUxPTkcpUGFyYW1ldGVycy0+Q29udGV4dFNpemUsIChVTE9ORylQYXJhbWV0ZXJzLT5EYXRhU2l6ZSwKKyAgICAgICAgICAgICAoVUxPTkcpUGFyYW1ldGVycy0+ZkFsbG9jYXRlTmV0QnVmZmVyLCAoVUxPTkcpRmxhZ3MsCisgICAgICAgICAgICAgKFVMT05HKVBhcmFtZXRlcnMtPkhlYWRlci5SZXZpc2lvbiwgKFVMT05HKVBhcmFtZXRlcnMtPkhlYWRlci5TaXplKTsKKwogICAgIFBvb2wgPSAoUE5ESVM2X05CTF9QT09MKUV4QWxsb2NhdGVQb29sV2l0aFRhZygKICAgICAgICAgTm9uUGFnZWRQb29sLCBzaXplb2YoTkRJUzZfTkJMX1BPT0wpLCBOQkxfUE9PTF9UQUcpOwogICAgIGlmIChQb29sID09IE5VTEwpCmRpZmYgLS1naXQgYS9kcml2ZXJzL25ldHdvcmsvbmRpcy9uZGlzLzYwdGh1bmtfcnguYyBiL2RyaXZlcnMvbmV0d29yay9uZGlzL25kaXMvNjB0aHVua19yeC5jCi0tLSBhL2RyaXZlcnMvbmV0d29yay9uZGlzL25kaXMvNjB0aHVua19yeC5jCisrKyBiL2RyaXZlcnMvbmV0d29yay9uZGlzL25kaXMvNjB0aHVua19yeC5jCkBAIC0xODcsNiArMTg3LDkgQEAKICAgICBpZiAoQmluZGluZyA9PSBOVUxMIHx8IE5ldEJ1ZmZlckxpc3QgPT0gTlVMTCkKICAgICAgICAgcmV0dXJuIEZBTFNFOwogCisgICAgRGJnUHJpbnQoIk5ESVM2LVJYOiBuYXRpdmUtcmV0dXJuIGJpbmRpbmc9JXAgbmJsPSVwIGZsYWdzPTB4JTA4bHhcbiIsCisgICAgICAgICAgICAgQmluZGluZywgTmV0QnVmZmVyTGlzdCwgKFVMT05HKVJldHVybkZsYWdzKTsKKwogICAgIENvbnRleHQgPSAoUE5ESVM2X1JYX05BVElWRV9DT05URVhUKU5ldEJ1ZmZlckxpc3QtPk5kaXNSZXNlcnZlZFswXTsKICAgICBpZiAoQ29udGV4dCA9PSBOVUxMIHx8CiAgICAgICAgIENvbnRleHQtPk1hZ2ljICE9IE5ESVM2X1JYX05BVElWRV9DT05URVhUX01BR0lDIHx8CkBAIC0xOTgsNiArMjAxLDggQEAKICAgICB9CiAKICAgICBQYXJlbnQgPSBDb250ZXh0LT5QYXJlbnQ7CisgICAgRGJnUHJpbnQoIk5ESVM2LVJYOiBuYXRpdmUtcmV0dXJuIGZyZWUgY3R4PSVwIHBhcmVudD0lcCBuYmw9JXBcbiIsCisgICAgICAgICAgICAgQ29udGV4dCwgUGFyZW50LCBOZXRCdWZmZXJMaXN0KTsKICAgICBOZXRCdWZmZXJMaXN0LT5OZGlzUmVzZXJ2ZWRbMF0gPSBOVUxMOwogICAgIENvbnRleHQtPk1hZ2ljID0gMDsKICAgICBFeEZyZWVUb05QYWdlZExvb2thc2lkZUxpc3QoJk5kaXM2UnhOYXRpdmVMb29rYXNpZGUsIENvbnRleHQpOwpAQCAtNDk1LDYgKzUwMCw5IEBACiAgICAgaWYgKEFkYXB0ZXIgPT0gTlVMTCB8fCAhQWRhcHRlci0+SXNOZGlzNiB8fCBOZXRCdWZmZXJMaXN0cyA9PSBOVUxMKQogICAgICAgICByZXR1cm47CiAKKyAgICBEYmdQcmludCgiTkRJUzYtUlg6IG1pbmlwb3J0LWluZGljYXRlIGFkYXB0ZXI9JXAgbmJsPSVwIGNvdW50PSVsdSBmbGFncz0weCUwOGx4XG4iLAorICAgICAgICAgICAgIEFkYXB0ZXIsIE5ldEJ1ZmZlckxpc3RzLCAoVUxPTkcpTnVtYmVyT2ZOZXRCdWZmZXJMaXN0cywgKFVMT05HKVJlY2VpdmVGbGFncyk7CisKICAgICAvKiBQaGFzZSA4OiB3YWxrIHRoZSBjaGFpbiBib3R0b23ihpJ0b3Ag4oCUIGJvdHRvbW1vc3QgZmlsdGVyIHNlZXMgdGhlCiAgICAgICogUlggZmlyc3QsIHRoZW4gdXAgdGhyb3VnaCBlYWNoIGZpbHRlciwgZmluYWxseSB0byB0aGUgdGVybWluYWwKICAgICAgKiB3aGljaCB3cmFwcyBOQnMgaW4gbGVnYWN5IE5ESVNfUEFDS0VUcyBhbmQgaW5kaWNhdGVzIHRvIGJvdW5kCkBAIC02NjksNiArNjc3LDkgQEAKICAgICBpZiAoRXh0ID09IE5VTEwpCiAgICAgICAgIHJldHVybjsKIAorICAgIERiZ1ByaW50KCJORElTNi1SWDogdGVybWluYWwgYWRhcHRlcj0lcCBuYmw9JXAgY291bnQ9JWx1IGZsYWdzPTB4JTA4bHhcbiIsCisgICAgICAgICAgICAgQWRhcHRlciwgTmV0QnVmZmVyTGlzdHMsIChVTE9ORylOdW1iZXJPZk5ldEJ1ZmZlckxpc3RzLCAoVUxPTkcpUmVjZWl2ZUZsYWdzKTsKKwogICAgIFJlc291cmNlc0ZsYWcgPSAoUmVjZWl2ZUZsYWdzICYgTkRJU19SRUNFSVZFX0ZMQUdTX1JFU09VUkNFUykgIT0gMDsKICAgICBJbW1lZGlhdGVSZXR1cm5GbGFncyA9CiAgICAgICAgIChSZWNlaXZlRmxhZ3MgJiBORElTX1JFQ0VJVkVfRkxBR1NfRElTUEFUQ0hfTEVWRUwpICE9IDAgPwoK'
+        echo "$B64" | base64 -d > /tmp/instr.diff
+        ls -la /tmp/instr.diff
+        git apply --verbose /tmp/instr.diff || patch -p1 < /tmp/instr.diff
+        git --no-pager diff --stat
+
+    - name: Configure
+      run: |
+        . "$HOME/.local/opt/rosbe/rosbe-env.sh"
+        ./configure.sh --clang -a amd64 -DREACTOS_TARGET_NT=0xA00 -DENABLE_CCACHE=1 -DENABLE_MESA_LLVMPIPE=ON -DENABLE_RDPSERVER=ON -DRDPSERVER_FROM_SOURCE=ON
+
+    - name: Build submodules
+      run: |
+        . "$HOME/.local/opt/rosbe/rosbe-env.sh"
+        ninja -C output-Clang-amd64-debug submodules
+
+    - name: Build disk image
+      run: |
+        . "$HOME/.local/opt/rosbe/rosbe-env.sh"
+        ninja -C output-Clang-amd64-debug liberntimg -k0 || ninja -C output-Clang-amd64-debug -k0
+        ls -la output-Clang-amd64-debug/*.img output-Clang-amd64-debug/*.iso 2>/dev/null || true
+
+    - name: Upload image
+      uses: actions/upload-artifact@v4
+      with:
+        name: libernt-img-instrumented
+        path: |
+          output-Clang-amd64-debug/LiberNT.img
+          output-Clang-amd64-debug/LiberNT.iso
+        if-no-files-found: warn
+        compression-level: 1
