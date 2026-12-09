@@ -100,21 +100,23 @@ jobs:
         ls -la "$OUT"/*.img "$OUT"/*.iso 2>/dev/null
         if [ $rc -ne 0 ]; then
           echo "=== disk ==="; df -h / | tail -2
-          echo "=== all error lines ==="
-          grep -nE "error:|fatal error|No space left|undefined reference|cannot find|Permission denied|ninja: error" /tmp/build.log | head -25
-          FIRST=$(grep -nE "error:|fatal error|No space left|undefined reference|cannot find|ninja: error" /tmp/build.log | head -1 | cut -d: -f1)
+          echo "=== error count ==="
+          grep -c " error: " /tmp/build.log || true
+          echo "=== first 3 real compiler errors with context ==="
+          for LN in $(grep -n " error: " /tmp/build.log | head -3 | cut -d: -f1); do
+            echo "----- error at line $LN -----"
+            START=$((LN-3)); [ $START -lt 1 ] && START=1
+            sed -n "${START},$((LN+12))p" /tmp/build.log | cut -c1-220
+          done
+          FIRST=$(grep -n " error: " /tmp/build.log | head -1 | cut -d: -f1)
           if [ -n "$FIRST" ]; then
-            START=$((FIRST-10)); [ $START -lt 1 ] && START=1
-            END=$((FIRST+15))
-            echo "=== context around first error (line $FIRST) ==="
-            sed -n "${START},${END}p" /tmp/build.log
-            LINE=$(sed -n "${FIRST}p" /tmp/build.log | cut -c1-150)
-            echo "::error::BUILD FAILED at line $FIRST :: $LINE"
-            { echo "BUILD FAILED at line $FIRST"; echo '```'; sed -n "${START},${END}p" /tmp/build.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            LINE=$(sed -n "${FIRST}p" /tmp/build.log | cut -c1-160)
+            echo "::error::BUILD FAILED: $LINE"
+            { echo "BUILD FAILED:"; echo '```'; sed -n "$((FIRST-3)),$((FIRST+10))p" /tmp/build.log | cut -c1-200; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::error::BUILD FAILED rc=$rc with no explicit error line"
-            { echo "BUILD FAILED rc=$rc"; echo '```'; tail -40 /tmp/build.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            tail -40 /tmp/build.log
+            echo "::error::BUILD FAILED rc=$rc (no compiler error line found)"
+            { echo "BUILD FAILED rc=$rc"; echo '```'; tail -60 /tmp/build.log | cut -c1-200; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            tail -60 /tmp/build.log | cut -c1-200
           fi
           exit 1
         fi
