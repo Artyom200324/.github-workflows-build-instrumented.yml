@@ -68,12 +68,12 @@ jobs:
         git apply --verbose /tmp/instr.diff || git apply --3way --verbose /tmp/instr.diff || patch -p1 < /tmp/instr.diff
         git --no-pager diff --stat
 
-    - name: Configure without Mesa
+    - name: Configure without Mesa gallium
       env:
         GITHUB_TOKEN: ${{ github.token }}
       run: |
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
-        ./configure.sh --clang -a amd64 -DREACTOS_TARGET_NT=0xA00 -DENABLE_CCACHE=1 -DENABLE_MESA_LLVMPIPE=OFF
+        ./configure.sh --clang -a amd64 -DREACTOS_TARGET_NT=0xA00 -DENABLE_CCACHE=1 -DENABLE_MESA_LLVMPIPE=OFF -DMESA_GALLIUM_FROM_SOURCE=OFF
         ls -d output-*
 
     - name: Build submodules best effort
