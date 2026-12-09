@@ -8,6 +8,11 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/ccache
+      CCACHE_MAXSIZE: 2G
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_SLOPPINESS: time_macros
     steps:
     - name: Free disk space
       run: |
@@ -27,6 +32,12 @@ jobs:
       run: |
         git checkout -q 8f4459a
         git log --oneline -1
+
+    - name: Restore ccache
+      uses: actions/cache@v4
+      with:
+        path: ccache
+        key: ccache-${{ github.sha }}-amd64-debug-noMesa-v1
 
     - name: Install host build tools
       run: |
@@ -94,32 +105,34 @@ jobs:
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
         OUT=$(ls -d output-Clang-amd64-debug)
         set +e
-        ninja -C "$OUT" liberntimg -k0 > /tmp/build.log 2>&1
+        ninja -C "$OUT" liberntimg > /tmp/build.log 2>&1
         rc=$?
         echo "build exit code: $rc"
         ls -la "$OUT"/*.img "$OUT"/*.iso 2>/dev/null
         if [ $rc -ne 0 ]; then
           echo "=== disk ==="; df -h / | tail -2
-          echo "=== error count ==="
-          grep -c " error: " /tmp/build.log || true
-          echo "=== first 3 real compiler errors with context ==="
-          for LN in $(grep -n " error: " /tmp/build.log | head -3 | cut -d: -f1); do
-            echo "----- error at line $LN -----"
-            START=$((LN-3)); [ $START -lt 1 ] && START=1
-            sed -n "${START},$((LN+12))p" /tmp/build.log | cut -c1-220
-          done
-          FIRST=$(grep -n " error: " /tmp/build.log | head -1 | cut -d: -f1)
-          if [ -n "$FIRST" ]; then
-            LINE=$(sed -n "${FIRST}p" /tmp/build.log | cut -c1-160)
-            echo "::error::BUILD FAILED: $LINE"
-            { echo "BUILD FAILED:"; echo '```'; sed -n "$((FIRST-3)),$((FIRST+10))p" /tmp/build.log | cut -c1-200; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "=== FAILED targets ==="
+          grep -n "^FAILED:" /tmp/build.log | head -5
+          LN=$(grep -n "^FAILED:" /tmp/build.log | head -1 | cut -d: -f1)
+          if [ -n "$LN" ]; then
+            echo "=== detail of first failed target (line $LN) ==="
+            sed -n "${LN},$((LN+45))p" /tmp/build.log | cut -c1-240
+            echo "::error::BUILD FAILED: $(sed -n "${LN}p" /tmp/build.log | cut -c1-150)"
+            { echo '```'; sed -n "${LN},$((LN+35))p" /tmp/build.log | cut -c1-200; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::error::BUILD FAILED rc=$rc (no compiler error line found)"
-            { echo "BUILD FAILED rc=$rc"; echo '```'; tail -60 /tmp/build.log | cut -c1-200; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            tail -60 /tmp/build.log | cut -c1-200
+            echo "=== no FAILED line, last 80 lines ==="
+            tail -80 /tmp/build.log | cut -c1-240
+            { echo '```'; tail -50 /tmp/build.log | cut -c1-200; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit 1
         fi
+
+    - name: Save ccache
+      if: always()
+      uses: actions/cache@v4
+      with:
+        path: ccache
+        key: ccache-${{ github.sha }}-amd64-debug-noMesa-v1
 
     - name: Upload image
       uses: actions/upload-artifact@v4
