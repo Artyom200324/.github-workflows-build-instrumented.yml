@@ -60,13 +60,13 @@ jobs:
         git apply --verbose /tmp/instr.diff || git apply --3way --verbose /tmp/instr.diff || patch -p1 < /tmp/instr.diff
         git --no-pager diff --stat
 
-    - name: Configure
+    - name: Configure minimal without Mesa and RDP
       env:
         GITHUB_TOKEN: ${{ github.token }}
       run: |
         set -o pipefail
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
-        ./configure.sh --clang -a amd64 -DREACTOS_TARGET_NT=0xA00 -DENABLE_CCACHE=1 -DENABLE_MESA_LLVMPIPE=ON -DENABLE_RDPSERVER=ON -DRDPSERVER_FROM_SOURCE=ON
+        ./configure.sh --clang -a amd64 -DREACTOS_TARGET_NT=0xA00 -DENABLE_CCACHE=1
         ls -d output-*
 
     - name: Build submodules
@@ -77,12 +77,9 @@ jobs:
         set -o pipefail
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
         git config --global --add safe.directory "$GITHUB_WORKSPACE" || true
-        if ! ninja -C output-Clang-amd64-debug submodules 2>&1 | tail -60; then
-          echo "=== retry: git submodule update + configure without feeds update ==="
-          git submodule update --init --recursive || true
-          ./configure.sh --clang -a amd64 -DREACTOS_TARGET_NT=0xA00 -DENABLE_CCACHE=1 -DENABLE_MESA_LLVMPIPE=ON -DENABLE_RDPSERVER=ON -DRDPSERVER_FROM_SOURCE=ON --no-feeds-update
-          ninja -C output-Clang-amd64-debug submodules 2>&1 | tail -60
-        fi
+        OUT=$(ls -d output-Clang-amd64-debug)
+        echo "Building submodules in $OUT"
+        ninja -C "$OUT" submodules 2>&1 | tail -40
 
     - name: Build disk image
       env:
@@ -90,8 +87,9 @@ jobs:
       run: |
         set -o pipefail
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
-        ninja -C output-Clang-amd64-debug liberntimg -k0 2>&1 | tail -250
-        ls -la output-Clang-amd64-debug/*.img output-Clang-amd64-debug/*.iso 2>/dev/null || true
+        OUT=$(ls -d output-Clang-amd64-debug)
+        ninja -C "$OUT" liberntimg -k0 2>&1 | tail -250
+        ls -la "$OUT"/*.img "$OUT"/*.iso 2>/dev/null || true
 
     - name: Upload image
       uses: actions/upload-artifact@v4
