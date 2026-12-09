@@ -37,7 +37,9 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ccache
-        key: ccache-${{ github.sha }}-amd64-debug-noMesa-v1
+        key: ccache-amd64-debug-v2-${{ github.run_id }}
+        restore-keys: |
+          ccache-amd64-debug-v2-
 
     - name: Install host build tools
       run: |
@@ -108,11 +110,6 @@ jobs:
         set +e
         ninja -C "$OUT" liberntimg > /tmp/build.log 2>&1
         rc=$?
-        echo "=== now building ISO (installer) ==="
-        ninja -C "$OUT" liberntiso > /tmp/iso.log 2>&1
-        rc2=$?
-        echo "iso exit code: $rc2"
-        tail -5 /tmp/iso.log || true
         echo "build exit code: $rc"
         ls -la "$OUT"/*.img "$OUT"/*.iso 2>/dev/null
         if [ $rc -ne 0 ]; then
@@ -138,13 +135,56 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ccache
-        key: ccache-${{ github.sha }}-amd64-debug-noMesa-v1
+        key: ccache-amd64-debug-v2-${{ github.run_id }}
+        restore-keys: |
+          ccache-amd64-debug-v2-
 
     - name: Report images
       if: always()
       run: |
         OUT=$(ls -d output-Clang-amd64-debug)
         ls -la "$OUT"/*.img "$OUT"/*.iso 2>/dev/null || echo "no images"
+
+    - name: Stage ndis.sys for quick swap
+      if: always()
+      run: |
+        SRC=$(find output-* -name "ndis.sys" -size +100k | head -1)
+        echo "found: $SRC"
+        if [ -n "$SRC" ]; then
+          mkdir -p /tmp/ndis && cp "$SRC" /tmp/ndis/ndis.sys
+          ls -la /tmp/ndis
+        fi
+
+    - name: Dump symbol tables
+      if: always()
+      run: |
+        SYMZ_B64='IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwoiIiJEZWNvZGUgdGhlIC5zeW16IGNvbXByZXNzZWQgc3ltYm9sIHRhYmxlIG9mIGEgTGliZXJOVCBQRSBpbWFnZS4KClVzYWdlOgogIHB5dGhvbjMgc3ltei5weSA8cGUtZmlsZT4gICAgICAgICAgICAgICAgIyBwcmludCBzeW1ib2wgY291bnQgKyBmaXJzdCBzeW1ib2xzCiAgcHl0aG9uMyBzeW16LnB5IDxwZS1maWxlPiAweDExMDBiIDB4MmExNDQgICAjIHJlc29sdmUgUlZBcyB0byBzeW1ib2wrb2Zmc2V0CiIiIgppbXBvcnQgc3lzLCBzdHJ1Y3QsIGx6bWEsIGJpc2VjdAoKCmRlZiByZWFkX3ZhcmludChiLCBpKToKICAgIHIgPSBzID0gMAogICAgd2hpbGUgVHJ1ZToKICAgICAgICB2ID0gYltpXTsgaSArPSAxCiAgICAgICAgciB8PSAodiAmIDB4N2YpIDw8IHMKICAgICAgICBzICs9IDcKICAgICAgICBpZiBub3QgdiAmIDB4ODA6CiAgICAgICAgICAgIHJldHVybiByLCBpCgoKZGVmIHNlY3Rpb25zKGQpOgogICAgbGYgPSBzdHJ1Y3QudW5wYWNrX2Zyb20oIjxJIiwgZCwgMHgzYylbMF0KICAgIG5zZWN0ID0gc3RydWN0LnVucGFja19mcm9tKCI8SCIsIGQsIGxmICsgNilbMF0KICAgIG9wdHN6ID0gc3RydWN0LnVucGFja19mcm9tKCI8SCIsIGQsIGxmICsgMjApWzBdCiAgICBiYXNlID0gc3RydWN0LnVucGFja19mcm9tKCI8USIsIGQsIGxmICsgMjQgKyAyNClbMF0KICAgIG9mZiA9IGxmICsgMjQgKyBvcHRzegogICAgb3V0ID0ge30KICAgIGZvciBrIGluIHJhbmdlKG5zZWN0KToKICAgICAgICBuYW1lID0gZFtvZmY6b2ZmICsgOF0ucnN0cmlwKGIiXDAiKS5kZWNvZGUoImFzY2lpIiwgInJlcGxhY2UiKQogICAgICAgIHZzaXplLCB2YWRkciwgcmF3c2l6ZSwgcmF3cHRyID0gc3RydWN0LnVucGFja19mcm9tKCI8NEkiLCBkLCBvZmYgKyA4KQogICAgICAgIG91dFtuYW1lXSA9ICh2YWRkciwgdnNpemUsIHJhd3B0ciwgcmF3c2l6ZSkKICAgICAgICBvZmYgKz0gNDAKICAgIHJldHVybiBiYXNlLCBvdXQKCgpkZWYgcnZhX3RvX29mZihzZWN0cywgcnZhKToKICAgIGZvciBuYW1lLCAodmFkZHIsIHZzaXplLCByYXdwdHIsIHJhd3NpemUpIGluIHNlY3RzLml0ZW1zKCk6CiAgICAgICAgaWYgdmFkZHIgPD0gcnZhIDwgdmFkZHIgKyBtYXgodnNpemUsIHJhd3NpemUpOgogICAgICAgICAgICByZXR1cm4gcmF3cHRyICsgKHJ2YSAtIHZhZGRyKSwgbmFtZQogICAgcmV0dXJuIE5vbmUsIE5vbmUKCgpkZWYgc3ltYm9scyhwYXRoKToKICAgIGQgPSBvcGVuKHBhdGgsICJyYiIpLnJlYWQoKQogICAgYmFzZSwgc2VjdHMgPSBzZWN0aW9ucyhkKQogICAgaWYgIi5zeW16IiBub3QgaW4gc2VjdHM6CiAgICAgICAgcmFpc2UgU3lzdGVtRXhpdCgibm8gLnN5bXogc2VjdGlvbiBpbiAlcyIgJSBwYXRoKQogICAgdmFkZHIsIHZzaXplLCByYXdwdHIsIHJhd3NpemUgPSBzZWN0c1siLnN5bXoiXQogICAgc2VjID0gZFtyYXdwdHI6cmF3cHRyICsgcmF3c2l6ZV0KICAgIG1hZ2ljLCB2ZXIsIGhzaXplID0gc3RydWN0LnVucGFja19mcm9tKCI8SUhIIiwgc2VjLCAwKQogICAgaWYgbWFnaWMgIT0gMHg1QTRENTk1MzoKICAgICAgICByYWlzZSBTeXN0ZW1FeGl0KCJiYWQgU1lNWiBtYWdpYyIpCiAgICBuc3ltLCBubGluZSwgbmZpbGUgPSBzdHJ1Y3QudW5wYWNrX2Zyb20oIjwzSSIsIHNlYywgOCkKICAgIHByb3BzID0gc2VjWzM2OjQxXQogICAgbGMsIGxwLCBwYiA9IHByb3BzWzBdICUgOSwgKHByb3BzWzBdIC8vIDkpICUgNSwgcHJvcHNbMF0gLy8gNDUKICAgIGRpY3Rfc2l6ZSA9IHN0cnVjdC51bnBhY2tfZnJvbSgiPEkiLCBwcm9wcywgMSlbMF0KICAgIGZpbHRlcnMgPSBbeyJpZCI6IGx6bWEuRklMVEVSX0xaTUExLCAibGMiOiBsYywgImxwIjogbHAsICJwYiI6IHBiLAogICAgICAgICAgICAgICAgImRpY3Rfc2l6ZSI6IGRpY3Rfc2l6ZX1dCiAgICBvdXQgPSBbXQogICAgZm9yIGkgaW4gcmFuZ2UobnN5bSk6CiAgICAgICAgZmlyc3QsIGRvZmYsIHBzeiwgdXN6ID0gc3RydWN0LnVucGFja19mcm9tKCI8NEkiLCBzZWMsIGhzaXplICsgaSAqIDE2KQogICAgICAgIHJhdyA9IGx6bWEuTFpNQURlY29tcHJlc3Nvcihmb3JtYXQ9bHptYS5GT1JNQVRfUkFXLCBmaWx0ZXJzPWZpbHRlcnMpIFwKICAgICAgICAgICAgLmRlY29tcHJlc3Moc2VjW2RvZmY6ZG9mZiArIHBzel0sIHVzeikKICAgICAgICBpMiA9IDAKICAgICAgICBydmEgPSBmaXJzdAogICAgICAgIHdoaWxlIGkyIDwgbGVuKHJhdyk6CiAgICAgICAgICAgIGRlbHRhLCBpMiA9IHJlYWRfdmFyaW50KHJhdywgaTIpCiAgICAgICAgICAgIGogPSByYXcuaW5kZXgoYiJcMCIsIGkyKQogICAgICAgICAgICBuYW1lID0gcmF3W2kyOmpdLmRlY29kZSgidXRmLTgiLCAicmVwbGFjZSIpCiAgICAgICAgICAgIGkyID0gaiArIDEKICAgICAgICAgICAgcnZhICs9IGRlbHRhCiAgICAgICAgICAgIG91dC5hcHBlbmQoKHJ2YSwgbmFtZSkpCiAgICBvdXQuc29ydCgpCiAgICByZXR1cm4gYmFzZSwgc2VjdHMsIG91dAoKCmRlZiByZXNvbHZlKHN5bXMsIHJ2YXMsIHRhcmdldCk6CiAgICBpID0gYmlzZWN0LmJpc2VjdF9yaWdodChydmFzLCB0YXJnZXQpIC0gMQogICAgaWYgaSA8IDA6CiAgICAgICAgcmV0dXJuIE5vbmUsIHRhcmdldAogICAgcnZhLCBuYW1lID0gc3ltc1tpXQogICAgcmV0dXJuIG5hbWUsIHRhcmdldCAtIHJ2YQoKCmRlZiBtYWluKCk6CiAgICBwYXRoID0gc3lzLmFyZ3ZbMV0KICAgIGJhc2UsIHNlY3RzLCBzeW1zID0gc3ltYm9scyhwYXRoKQogICAgcnZhcyA9IFtyIGZvciByLCBfIGluIHN5bXNdCiAgICBwcmludCgiaW1hZ2UgYmFzZSAweCV4LCAlZCBzeW1ib2xzIiAlIChiYXNlLCBsZW4oc3ltcykpKQogICAgaWYgbGVuKHN5cy5hcmd2KSA9PSAyOgogICAgICAgIGZvciBydmEsIG5hbWUgaW4gc3ltc1s6MTVdOgogICAgICAgICAgICBwcmludCgiMHgleCAlcyIgJSAocnZhLCBuYW1lKSkKICAgICAgICByZXR1cm4KICAgIGZvciBhIGluIHN5cy5hcmd2WzI6XToKICAgICAgICB0ID0gaW50KGEsIDE2KQogICAgICAgIG5hbWUsIGRlbHRhID0gcmVzb2x2ZShzeW1zLCBydmFzLCB0KQogICAgICAgIGlmIG5hbWUgaXMgTm9uZToKICAgICAgICAgICAgcHJpbnQoIjB4JXggLT4gKGJlZm9yZSBmaXJzdCBzeW1ib2wpIiAlIHQpCiAgICAgICAgZWxzZToKICAgICAgICAgICAgcHJpbnQoIjB4JXggLT4gJXMgKyAweCV4IiAlICh0LCBuYW1lLCBkZWx0YSkpCgoKaWYgX19uYW1lX18gPT0gIl9fbWFpbl9fIjoKICAgIG1haW4oKQo='
+        echo "$SYMZ_B64" | base64 -d > /tmp/symz.py
+        ND=$(find output-* -name ndis.sys -size +100k | head -1)
+        NT=$(find output-* -name ntoskrnl.exe -size +1M | head -1)
+        echo "ndis: $ND"
+        echo "ntoskrnl: $NT"
+        python3 /tmp/symz.py "$ND" > /tmp/ndis-syms.txt || echo 'ndis dump failed'
+        python3 /tmp/symz.py "$NT" > /tmp/ntoskrnl-syms.txt || echo 'ntoskrnl dump failed'
+        wc -l /tmp/ndis-syms.txt /tmp/ntoskrnl-syms.txt
+
+    - name: Upload symbol tables
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: symbols
+        path: |
+          /tmp/ndis-syms.txt
+          /tmp/ntoskrnl-syms.txt
+        if-no-files-found: warn
+
+    - name: Upload ndis.sys
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ndis-sys
+        path: /tmp/ndis/ndis.sys
+        if-no-files-found: warn
 
     - name: Upload image
       uses: actions/upload-artifact@v4
