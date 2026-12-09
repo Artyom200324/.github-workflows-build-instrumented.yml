@@ -21,6 +21,7 @@ jobs:
       uses: actions/checkout@v4
       with:
         fetch-depth: 0
+        submodules: false
 
     - name: Pin commit 8f4459a
       run: |
@@ -58,23 +59,38 @@ jobs:
         wc -l /tmp/instr.diff
         git apply --verbose /tmp/instr.diff || git apply --3way --verbose /tmp/instr.diff || patch -p1 < /tmp/instr.diff
         git --no-pager diff --stat
-        grep -c "NDIS6-RX\|NDIS6: NBL pool" drivers/network/ndis/ndis/60filter.c drivers/network/ndis/ndis/60nbl.c drivers/network/ndis/ndis/60thunk_rx.c || true
 
     - name: Configure
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
       run: |
+        set -o pipefail
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
         ./configure.sh --clang -a amd64 -DREACTOS_TARGET_NT=0xA00 -DENABLE_CCACHE=1 -DENABLE_MESA_LLVMPIPE=ON -DENABLE_RDPSERVER=ON -DRDPSERVER_FROM_SOURCE=ON
         ls -d output-*
 
     - name: Build submodules
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        GH_TOKEN: ${{ github.token }}
       run: |
+        set -o pipefail
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
-        ninja -C output-Clang-amd64-debug submodules
+        git config --global --add safe.directory "$GITHUB_WORKSPACE" || true
+        if ! ninja -C output-Clang-amd64-debug submodules 2>&1 | tail -60; then
+          echo "=== retry: git submodule update + configure without feeds update ==="
+          git submodule update --init --recursive || true
+          ./configure.sh --clang -a amd64 -DREACTOS_TARGET_NT=0xA00 -DENABLE_CCACHE=1 -DENABLE_MESA_LLVMPIPE=ON -DENABLE_RDPSERVER=ON -DRDPSERVER_FROM_SOURCE=ON --no-feeds-update
+          ninja -C output-Clang-amd64-debug submodules 2>&1 | tail -60
+        fi
 
     - name: Build disk image
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
       run: |
+        set -o pipefail
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
-        ninja -C output-Clang-amd64-debug liberntimg -k0 || ninja -C output-Clang-amd64-debug -k0
+        ninja -C output-Clang-amd64-debug liberntimg -k0 2>&1 | tail -250
         ls -la output-Clang-amd64-debug/*.img output-Clang-amd64-debug/*.iso 2>/dev/null || true
 
     - name: Upload image
